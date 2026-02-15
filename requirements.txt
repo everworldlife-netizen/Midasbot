@@ -1,0 +1,11 @@
+python-telegram-bot[webhooks]==21.*
+discord.py==2.*
+openai==1.*
+anthropic==0.*
+httpx==0.*
+apscheduler==3.*
+pydantic==2.*
+pydantic-settings==2.*
+fastapi==0.*
+uvicorn[standard]==0.*
+websockets==14.*
