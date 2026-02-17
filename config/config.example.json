@@ -71,5 +71,29 @@
   "scheduler": {
     "heartbeat_interval_minutes": 30,
     "enabled": true
+  },
+
+  "trading": {
+    "polymarket": {
+      "enabled": false,
+      "min_price": 0.38,
+      "max_price": 0.54,
+      "min_volume": 1000.0
+    },
+    "kalshi": {
+      "enabled": false,
+      "api_key_id": "YOUR_KALSHI_API_KEY_ID",
+      "private_key_path": "/app/config/kalshi_private.pem",
+      "environment": "demo",
+      "max_exposure_usd": 100.0,
+      "max_position_usd": 20.0,
+      "cooldown_seconds": 300,
+      "max_consecutive_losses": 3
+    }
+  },
+
+  "secrets": {
+    "enabled": false,
+    "vault_path": "/app/workspace/vault.json"
   }
 }

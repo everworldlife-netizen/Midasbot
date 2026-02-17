@@ -18,6 +18,8 @@ from .agent import Agent
 from .channels.telegram import TelegramChannel
 from .channels.discord_bot import DiscordChannel
 from .scheduler.cron import TaskScheduler
+from .trading.manager import TradingManager
+from .tools.executor import set_trading_manager
 
 logging.basicConfig(
     level=logging.INFO,
@@ -33,6 +35,11 @@ async def run_gateway(config_path: str = None):
     agent = Agent(config)
     channels = []
     scheduler = TaskScheduler(agent, config)
+
+    # Initialize trading manager if any platform is enabled
+    trading = TradingManager(config)
+    set_trading_manager(trading)
+    await trading.start()
 
     # Start Telegram if configured
     if config.channels.telegram.enabled and config.channels.telegram.token:
@@ -93,6 +100,7 @@ async def run_gateway(config_path: str = None):
     # Cleanup
     logger.info("Shutting down...")
     scheduler.stop()
+    await trading.stop()
     server.should_exit = True
     await web_task
     for ch in channels:

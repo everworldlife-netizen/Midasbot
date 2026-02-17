@@ -9,8 +9,18 @@ import asyncio
 import subprocess
 from ..llm.provider import ToolDefinition, ToolCall, Message
 from ..tools.web_search import web_search
+from ..tools.trading_tools import get_trading_tool_definitions
 
 logger = logging.getLogger(__name__)
+
+# Global trading manager reference — set by main.py when trading is enabled
+_trading_manager = None
+
+
+def set_trading_manager(manager):
+    """Register the trading manager so execute_tool can dispatch to it."""
+    global _trading_manager
+    _trading_manager = manager
 
 
 def get_tool_definitions(config) -> list[ToolDefinition]:
@@ -79,6 +89,9 @@ def get_tool_definitions(config) -> list[ToolDefinition]:
                 },
             )
         )
+
+    # Add trading tools if any platform is enabled
+    tools.extend(get_trading_tool_definitions(config))
 
     return tools
 
@@ -152,5 +165,69 @@ async def execute_tool(tool_call: ToolCall, config, memory_store) -> str:
         except Exception as e:
             return f"Error executing command: {e}"
 
+    # Trading tools
+    elif name in (
+        "polymarket_scan", "polymarket_summary",
+        "kalshi_scan", "kalshi_balance", "kalshi_place_order",
+        "kalshi_cancel_order", "kalshi_positions",
+        "trading_status", "trading_reset_circuit_breaker", "trading_close_position",
+    ):
+        return await _dispatch_trading_tool(name, args)
+
     else:
         return f"Error: unknown tool '{name}'"
+
+
+async def _dispatch_trading_tool(name: str, args: dict) -> str:
+    """Dispatch a trading tool call to the TradingManager."""
+    if _trading_manager is None:
+        return "Error: trading is not initialized. Enable trading in config.json."
+
+    try:
+        if name == "polymarket_scan":
+            result = await _trading_manager.scan_polymarket(
+                category=args.get("category"),
+                keyword=args.get("keyword"),
+                limit=int(args.get("limit", 20)),
+            )
+        elif name == "polymarket_summary":
+            result = await _trading_manager.get_polymarket_summary()
+        elif name == "kalshi_scan":
+            result = await _trading_manager.scan_kalshi(
+                niche_only=args.get("niche_only", True),
+                limit=int(args.get("limit", 20)),
+            )
+        elif name == "kalshi_balance":
+            result = await _trading_manager.get_kalshi_balance()
+        elif name == "kalshi_place_order":
+            result = await _trading_manager.place_kalshi_order(
+                ticker=args["ticker"],
+                side=args["side"],
+                count=int(args["count"]),
+                yes_price_cents=int(args["yes_price_cents"]),
+                confidence=float(args.get("confidence", 0.7)),
+                reason=args.get("reason", "agent-initiated"),
+            )
+        elif name == "kalshi_cancel_order":
+            result = await _trading_manager.cancel_kalshi_order(args["order_id"])
+        elif name == "kalshi_positions":
+            result = await _trading_manager.get_kalshi_positions()
+        elif name == "trading_status":
+            result = _trading_manager.get_trading_status()
+        elif name == "trading_reset_circuit_breaker":
+            result = _trading_manager.reset_circuit_breaker(
+                reason=args.get("reason", "manual")
+            )
+        elif name == "trading_close_position":
+            result = _trading_manager.record_trade_close(
+                market_id=args["market_id"],
+                exit_price=float(args["exit_price"]),
+            )
+        else:
+            return f"Error: unknown trading tool '{name}'"
+
+        return json.dumps(result, indent=2)[:4000]
+
+    except Exception as e:
+        logger.error("Trading tool '%s' error: %s", name, e)
+        return f"Error executing trading tool '{name}': {e}"

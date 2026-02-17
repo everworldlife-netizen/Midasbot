@@ -74,6 +74,38 @@ class SchedulerConfig:
 
 
 @dataclass
+class PolymarketConfig:
+    enabled: bool = False
+    min_price: float = 0.38    # Lower bound of mid-range probability band
+    max_price: float = 0.54    # Upper bound of mid-range probability band
+    min_volume: float = 1000.0
+
+
+@dataclass
+class KalshiConfig:
+    enabled: bool = False
+    api_key_id: str = ""
+    private_key_path: str = ""          # Path to RSA .pem private key
+    environment: str = "prod"           # "prod" or "demo"
+    max_exposure_usd: float = 100.0     # Total open exposure cap
+    max_position_usd: float = 20.0      # Per-trade size cap
+    cooldown_seconds: int = 300         # Min seconds between trades on same market
+    max_consecutive_losses: int = 3     # Circuit breaker threshold
+
+
+@dataclass
+class TradingConfig:
+    polymarket: PolymarketConfig = field(default_factory=PolymarketConfig)
+    kalshi: KalshiConfig = field(default_factory=KalshiConfig)
+
+
+@dataclass
+class SecretsConfig:
+    enabled: bool = False
+    vault_path: str = "~/.picoclaw/vault.json"
+
+
+@dataclass
 class Config:
     agents: AgentDefaults = field(default_factory=AgentDefaults)
     providers: dict = field(default_factory=dict)
@@ -81,6 +113,8 @@ class Config:
     tools: ToolsConfig = field(default_factory=ToolsConfig)
     gateway: GatewayConfig = field(default_factory=GatewayConfig)
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    trading: TradingConfig = field(default_factory=TradingConfig)
+    secrets: SecretsConfig = field(default_factory=SecretsConfig)
 
 
 def _merge_env_overrides(config: Config) -> Config:
@@ -96,6 +130,9 @@ def _merge_env_overrides(config: Config) -> Config:
         "WEB_SEARCH_API_KEY": ("tools", "web_search_api_key"),
         "LLM_MODEL": ("agents", "model"),
         "LLM_PROVIDER": ("agents", "provider"),
+        "KALSHI_API_KEY_ID": ("trading", "kalshi", "api_key_id"),
+        "KALSHI_PRIVATE_KEY_PATH": ("trading", "kalshi", "private_key_path"),
+        "VAULT_PATH": ("secrets", "vault_path"),
     }
 
     for env_var, path in env_map.items():
@@ -118,6 +155,11 @@ def _merge_env_overrides(config: Config) -> Config:
             setattr(config.tools, path[1], value)
         elif path[0] == "agents":
             setattr(config.agents, path[1], value)
+        elif path[0] == "trading":
+            sub = getattr(config.trading, path[1])
+            setattr(sub, path[2], value)
+        elif path[0] == "secrets":
+            setattr(config.secrets, path[1], value)
 
     return config
 
@@ -212,5 +254,36 @@ def load_config(path: str = None) -> Config:
         )
     if "enabled" in sched_raw:
         config.scheduler.enabled = sched_raw["enabled"]
+
+    # Parse trading
+    trading_raw = raw.get("trading", {})
+    pm_raw = trading_raw.get("polymarket", {})
+    if pm_raw:
+        config.trading.polymarket = PolymarketConfig(
+            enabled=pm_raw.get("enabled", False),
+            min_price=float(pm_raw.get("min_price", 0.38)),
+            max_price=float(pm_raw.get("max_price", 0.54)),
+            min_volume=float(pm_raw.get("min_volume", 1000.0)),
+        )
+    kl_raw = trading_raw.get("kalshi", {})
+    if kl_raw:
+        config.trading.kalshi = KalshiConfig(
+            enabled=kl_raw.get("enabled", False),
+            api_key_id=kl_raw.get("api_key_id", ""),
+            private_key_path=kl_raw.get("private_key_path", ""),
+            environment=kl_raw.get("environment", "prod"),
+            max_exposure_usd=float(kl_raw.get("max_exposure_usd", 100.0)),
+            max_position_usd=float(kl_raw.get("max_position_usd", 20.0)),
+            cooldown_seconds=int(kl_raw.get("cooldown_seconds", 300)),
+            max_consecutive_losses=int(kl_raw.get("max_consecutive_losses", 3)),
+        )
+
+    # Parse secrets vault
+    secrets_raw = raw.get("secrets", {})
+    if secrets_raw:
+        config.secrets = SecretsConfig(
+            enabled=secrets_raw.get("enabled", False),
+            vault_path=secrets_raw.get("vault_path", "~/.picoclaw/vault.json"),
+        )
 
     return _merge_env_overrides(config)
