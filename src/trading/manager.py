@@ -9,7 +9,7 @@ import logging
 from typing import Optional
 
 from .polymarket import PolymarketClient
-from .kalshi import KalshiClient, KalshiOrder
+from .kalshi import KalshiClient
 from .signal import RiskManager, TradingSignal, SignalDecision
 
 logger = logging.getLogger(__name__)
@@ -189,14 +189,12 @@ class TradingManager:
             }
 
         # Approved — place the order
-        order = KalshiOrder(
+        order_result = await self._kalshi.place_order(
             ticker=ticker,
             side=side,
             count=count,
-            type="limit",
-            yes_price=yes_price_cents,
+            yes_price_cents=yes_price_cents,
         )
-        order_result = await self._kalshi.place_order(order)
 
         if order_result.status == "error":
             return {
